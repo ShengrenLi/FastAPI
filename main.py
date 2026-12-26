@@ -1,4 +1,5 @@
-from fastapi import FastAPI, Path, Query
+from fastapi import Depends, FastAPI, Path, Query, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
 app = FastAPI()
@@ -82,3 +83,69 @@ class Book(BaseModel):
 @app.post("/add_book")
 async def add_book(book: Book):
     return book
+
+# 返回HTML
+@app.get("/html")
+async def get_html():
+    return HTMLResponse("<h1>Hello, FastAPI!</h1>")
+
+@app.get("/html/type", response_class=HTMLResponse)
+async def get_html_type():
+    return "<h1>Hello, type of FastAPI!</h1>"
+
+# 返回响应对象
+@app.get("/file")
+async def get_file():
+    file_path = "./resource/img/笔试.png"
+    return FileResponse(file_path)
+
+# 自定义类型
+class NewsType(BaseModel):
+    id: int
+    title: str
+    content: str
+
+@app.get("/newTypeNews/{id}", response_model=NewsType)
+async def get_type_news(id: int):
+    return {
+        "id": id, 
+        "title": f"这是第 {id} 条新闻", 
+        "content": f"新闻内容 {id}"
+    }
+
+# 异常处理--需求-按id查询新闻，如果id不存在，返回404错误(id是1-6为整数)--重点
+@app.get("/news_exception/{id}")
+async def get_news_exception(id: int):
+    id_list = [1, 2, 3, 4, 5, 6]
+    if id not in id_list:
+        raise HTTPException(status_code=404, detail=f"新闻 {id} 不存在")
+    return {"news_id": id, "title": f"这是第 {id} 条新闻"}
+
+# 中间件封装（包括日志，身份，跨域，响应头处理，性能监控都可以用）-- @app.middleware("http")  # 重点
+# 多个中间件是洋葱模型，自下向上顺序依次开始执行
+@app.middleware("http")
+async def log_middleware1(request: Request, call_next):
+    print("中间件1开始")
+    response = await call_next(request)
+    print("中间件1结束")
+    return response
+
+@app.middleware("http")
+async def log_middleware2(request: Request, call_next):
+    print("中间件2开始")
+    response = await call_next(request)
+    print("中间件2结束")
+    return response
+
+# 依赖注入--共享通用逻辑，减少代码重复
+# 分页参数逻辑公用：新闻列表和用户列表
+async def common_pagination(skip: int = Query(0, ge=0, lt=100), limit: int = Query(10, ge=1, le=100)):
+    return {"skip": skip, "limit": limit}
+
+@app.get("/news_list")
+async def get_news_list_dep(pagination: dict = Depends(common_pagination)):
+    return {"pagination": pagination}
+
+@app.get("/user_list")
+async def get_user_list_dep(pagination: dict = Depends(common_pagination)):
+    return pagination
